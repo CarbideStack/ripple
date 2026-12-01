@@ -1,0 +1,102 @@
+#!/bin/bash
+#
+# Network event dispatcher that monitors kernel network events,
+# consolidates consecutive events by interface, and dispatches
+# the interface name and unique event categories to handler scripts.
+#
+#  > Monitors ADDR, LINK and ROUTE
+#
+# Ripple is invoked on events with interface name as the first argument followed
+# by a comma seperated list of event types, e.g. ADDR etc.
+#
+
+declare -A categories
+
+initialize() {
+    local interface
+
+    while read -r interface; do
+        /usr/bin/ripple emit network "$interface" "LINK,ADDR,ROUTE" </dev/null
+    done < <(
+        {
+            ip -o link show up
+            ip -o address show scope global
+        } |
+            awk '{print $2}' |
+            sed -e 's/:$//' -e 's/@.*$//' |
+            sort -u
+    )
+}
+
+parse_event() {
+    local event="$1"
+
+    event_interface=""
+    event_category=""
+
+    # Extract category
+    [[ "$event" =~ ^\[([^]]+)\] ]] || return 1
+    event_category="${BASH_REMATCH[1]}"
+
+    # Remove category and deletion prefix
+    event="${event#*]}"
+    event="${event#"${event%%[![:space:]]*}"}"
+    event="${event#Deleted }"
+
+    case "$event_category" in
+        LINK|ADDR)
+            if [[ "$event" =~ ^[0-9]+:[[:space:]]+([^[:space:]:]+) ]]; then
+                event_interface="${BASH_REMATCH[1]}"
+                event_interface="${event_interface%%@*}"
+            fi
+            ;;
+
+        *)
+            if [[ "$event" =~ (^|[[:space:]])dev[[:space:]]+([^[:space:]]+) ]]; then
+                event_interface="${BASH_REMATCH[2]}"
+            fi
+            ;;
+    esac
+
+    [[ -n "$event_interface" ]]
+}
+
+{
+    initialize
+    
+    while read -r event; do
+        parse_event "$event" || continue
+
+        interface="$event_interface"
+        category="$event_category"
+
+        while true; do
+            categories=()
+            categories["$category"]=1
+
+            next_interface=""
+            next_category=""
+
+            while read -r -t 1 event; do
+                parse_event "$event" || continue
+
+                if [[ "$event_interface" != "$interface" ]]; then
+                    next_interface="$event_interface"
+                    next_category="$event_category"
+                    break
+                fi
+
+                categories["$event_category"]=1
+            done
+
+            events=$(IFS=,; echo "${!categories[*]}")
+
+            /usr/bin/ripple emit network "$interface" "$events" </dev/null
+
+            [[ -z "$next_interface" ]] && break
+
+            interface="$next_interface"
+            category="$next_category"
+        done
+    done 
+} < <(ip -o monitor label link address route)

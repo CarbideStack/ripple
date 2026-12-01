@@ -1,0 +1,14 @@
+[Unit]
+Description=Ripple Network Event Monitor
+Requires=ripple.service
+After=ripple.service
+PartOf=ripple.service
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/ripple-nicmon
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

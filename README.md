@@ -150,6 +150,18 @@ that state to detect a missed occurrence after restart, suspend, hibernation,
 or a significant forward clock change. A missed occurrence is dispatched when
 the timer is restored.
 
+## Additional Events
+
+Ripple also comes with some custom systemd services that provides additional
+events. 
+
+| Event | Trigger |
+| --- | --- |
+| `startup` | Runs after system startup |
+| `network` | Runs whenever changes are made to a network interface |
+
+You can find the related files in the `systemd` folder. 
+
 ## Command-line usage
 
 ```text
